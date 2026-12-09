@@ -1,298 +1,174 @@
-# BMAN Bedienungsanleitung / BMAN 使用说明
+# BMAN chassis code check
 
-> [!CAUTION]
-> **Unternehmensvertraulichkeit / 公司隐私提醒**  
-> Verwenden Sie dieses Werkzeug nur in einer von Ihrem Unternehmen genehmigten Umgebung. Laden Sie keine echten PDF-, Excel- oder Ergebnisdateien auf GitHub, in öffentliche Cloud-Dienste, Messenger oder KI-Dienste hoch. Die Dateien können Bestell-, Fahrzeug-, Kunden-, Lieferanten-, Preis- oder Projektdaten enthalten.  
-> 请仅在公司批准的环境中使用本工具。不要把真实的 PDF、Excel 或检查结果上传到 GitHub、公共网盘、聊天软件或 AI 服务。这些文件可能包含订单、车辆、客户、供应商、价格或项目数据。
+Internal scripts that extract MAN order-document codes from local PDFs and compare them with an FG-Prüfung workbook.
 
-Diese Anleitung richtet sich an Personen ohne Python-Erfahrung. Sie beschreibt die empfohlene Reihenfolge: zuerst `man_to_pdf.py` und `man_darius.py`, danach `man_check.py`.  
-> 本说明面向没有 Python 使用经验的人员。推荐顺序：先运行 `man_to_pdf.py` 和 `man_darius.py`，然后运行 `man_check.py`。
+## English
 
----
+### Overview
 
-## 1. Was macht das Programm? / 程序的作用
+These scripts support an internal check of MAN chassis configuration codes. They read fixed file names in the current directory, write Excel files beside the scripts, and do not connect to SAP. None of them accepts command-line arguments. There is no `requirements.txt` and no `LICENSE` file. `Bestellunterlagen_专业核查提示词_含代码.txt` is a prompt note with embedded source, not an entry point.
 
-Der Ablauf besteht aus drei Skripten:  
-整个流程由三个脚本组成：
+### What it does
 
-1. **`man_to_pdf.py`**  
-   Liest `man.pdf` und erzeugt `man_Bestellunterlagen.xlsx`.  
-   读取 `man.pdf`，生成 `man_Bestellunterlagen.xlsx`。
+Recommended order for one FG check:
 
-2. **`man_darius.py`**  
-   Liest `FG Prüfung.pdf` und erzeugt `FG Prüfung_Codes.xlsx`.  
-   读取 `FG Prüfung.pdf`，生成 `FG Prüfung_Codes.xlsx`。
+1. `man_to_pdf.py` opens `man.pdf` and writes `man_Bestellunterlagen.xlsx`. The code pattern is `0P…`, `DE…`, `TD` plus digits, `ZS…`, `ZLS` plus digits, `ZW` plus digits, or `ZLA` plus digits. Despite a comment that mentions page 6, the loop is `pdf.pages[0:]`, so every page is read. Extraction stops at the markers `Technische Daten` and `Preiszusammenstellung`.
+2. `man_darius.py` opens `FG Prüfung.pdf` and writes `FG Prüfung_Codes.xlsx`. It keeps five-character codes and `-`, and recognizes remark words `OK`, `Entfall`, `NatZu`, and `hinzufügen`.
+3. `man_check.py` finds the first `.xlsx` whose name contains `Codes` and the first whose name contains `Bestellunterlagen` (sorted name, skip `~$`). It reads columns by position, not by header: column A is the remark, column B is the code. Rules: `OK` or `hinzufügen` means the five-character code must appear in column A of the Bestellunterlagen file; `Entfall` means it must not. Other remarks, empty rows, and codes that are not five letters or digits become `SKIP` or `WARNUNG`. Results are `PASS` or `FAIL`. Output: `man_check_output_<codes-stem>_vs_<bestell-stem>.xlsx` with sheets `Summary`, `Details`, and `FAIL_only`.
 
-3. **`man_check.py`**  
-   Vergleicht die Datei mit `Codes` im Namen mit der Datei mit `Bestellunterlagen` im Namen und erzeugt einen Prüfbericht.  
-   比较文件名中包含 `Codes` 的 Excel 与文件名中包含 `Bestellunterlagen` 的 Excel，并生成检查报告。
+Additional scripts, also with hard-coded names:
 
-### Prüflogik / 检查逻辑
+- `man_check_v2.py` looks for an `.xlsx` whose name contains `Codes`, plus an `.xlsx` and a `.pdf` whose names contain `man` (not `Bestellunterlagen`). If the code is missing from the workbook it can still pass by a text search in that PDF. Output: `man_check_output_<codes-stem>.xlsx` with `Summary`, `Details`, and `FAIL_only`. Summary counts include `PASS_CODE` and `PASS_TEXT`. Because the match is a substring sort, a name such as `man_check_output_…` also contains `man`.
+- `man_2_angebot_vergleich.py` compares `man old.pdf` and `man.pdf`. Output: `MAN_PDF_Bestellunterlagen_Vergleich_<old-stem>_vs_<new-stem>.xlsx` with sheets `Summary`, `Only_in_OLD`, `Only_in_NEW`, `Matched`, `Changed_Description`, `Details`, `Extracted_OLD`, `Extracted_NEW`.
+- `compare_three_man_fg.py` reads `man old.pdf`, `man.pdf`, and `FG Prüfung Goch.pdf`. Output: `Vergleich_MAN_old_MAN_new_FG_Pruefung.xlsx` with presence sheets (`Only_in_MAN_OLD`, `Only_in_MAN_NEW`, `Only_in_FG`, `In_All_Three`, and the pairwise sheets) plus `Summary`, `Unique_Codes`, `Details`, and three `Extracted_*` sheets.
+- `clear_files.py` deletes every `.xlsx` and `.pdf` in the current directory. There is no prompt and no exclude list.
 
-- `OK` oder `hinzufügen`: Der fünfstellige Code muss in den Bestellunterlagen vorhanden sein.  
-  `OK` 或 `hinzufügen`：五位 Code 必须存在于 Bestellunterlagen 中。
-- `Entfall`: Der fünfstellige Code darf in den Bestellunterlagen nicht vorhanden sein.  
-  `Entfall`：五位 Code 不应存在于 Bestellunterlagen 中。
-- Andere oder nicht prüfbare Einträge werden als `SKIP` oder `WARNUNG` ausgegeben.  
-  其他状态或无法检查的内容会显示为 `SKIP` 或 `WARNUNG`。
+### Repository layout
 
----
+- `man_to_pdf.py`, `man_darius.py`, `man_check.py` — extract, then compare.
+- `man_check_v2.py` — workbook check with a PDF text fallback; keyword `man`.
+- `man_2_angebot_vergleich.py` — two MAN PDFs.
+- `compare_three_man_fg.py` — two MAN PDFs plus one FG PDF.
+- `clear_files.py` — deletes local PDF and Excel files.
+- `Bestellunterlagen_专业核查提示词_含代码.txt` — prompt note, not executed.
 
-## 2. Voraussetzungen / 使用前准备
+### Requirements
 
-### Benötigte Dateien / 所需文件
+- Python 3 with `pdfplumber`, `pandas`, and `openpyxl`.
+- Input PDFs must use the exact names above and sit in the working directory. Excel files must be closed before a script writes them.
+- Install from an approved source: `python -m pip install pdfplumber pandas openpyxl`.
 
-Legen Sie diese Dateien alle in **denselben lokalen Ordner**:  
-请把以下文件放在**同一个本地文件夹**中：
-
-```text
-BMAN/
-├── man_to_pdf.py
-├── man_darius.py
-├── man_check.py
-├── man.pdf
-└── FG Prüfung.pdf
-```
-
-> [!IMPORTANT]
-> Die beiden PDF-Dateinamen müssen genau `man.pdf` und `FG Prüfung.pdf` lauten. Andernfalls findet das jeweilige Skript die Datei nicht.  
-> 两个 PDF 的文件名必须准确写成 `man.pdf` 和 `FG Prüfung.pdf`，否则脚本无法找到文件。
-
-### Python installieren / 安装 Python
-
-1. Lassen Sie Python nach Möglichkeit über die interne IT oder das genehmigte Softwareportal installieren.  
-   建议通过公司 IT 或公司批准的软件中心安装 Python。
-2. Unter Windows bei der Installation unbedingt **Add Python to PATH** aktivieren.  
-   Windows 安装时请务必勾选 **Add Python to PATH**。
-3. Öffnen Sie danach die **Eingabeaufforderung**: Windows-Taste drücken, `cmd` eingeben und Enter drücken.  
-   安装后打开**命令提示符**：按 Windows 键，输入 `cmd`，然后按回车。
-4. Prüfen Sie die Installation:  
-   检查是否安装成功：
-
-```bat
-python --version
-```
-
-Falls dieser Befehl nicht funktioniert, versuchen Sie:  
-如果该命令无效，请尝试：
-
-```bat
-py --version
-```
-
----
-
-## 3. Benötigte Pakete installieren / 安装所需组件
-
-Öffnen Sie den BMAN-Ordner im Datei-Explorer. Klicken Sie oben in die Adressleiste, geben Sie `cmd` ein und drücken Sie Enter. Dadurch öffnet sich die Eingabeaufforderung direkt im richtigen Ordner.  
-在文件资源管理器中打开 BMAN 文件夹。点击顶部地址栏，输入 `cmd` 并按回车，即可直接在当前文件夹打开命令提示符。
-
-Installieren Sie danach einmalig die benötigten Pakete:  
-然后只需安装一次以下组件：
+### Quick start
 
 ```bat
 python -m pip install pdfplumber pandas openpyxl
-```
-
-Falls Ihr Computer `py` statt `python` verwendet:  
-如果电脑使用 `py` 而不是 `python`：
-
-```bat
-py -m pip install pdfplumber pandas openpyxl
-```
-
-> [!NOTE]
-> In einer Unternehmensumgebung kann die Installation aus dem Internet gesperrt sein. Wenden Sie sich dann an die interne IT. Verwenden Sie keine nicht genehmigten Downloadquellen.  
-> 公司环境可能禁止联网安装。如遇此情况，请联系内部 IT，不要使用未经批准的下载来源。
-
----
-
-## 4. Ausführung in der richtigen Reihenfolge / 按正确顺序运行
-
-### Schritt 1: Bestellunterlagen auslesen / 第一步：读取订单资料
-
-Stellen Sie sicher, dass `man.pdf` im selben Ordner liegt. Führen Sie aus:  
-确认 `man.pdf` 在同一文件夹中，然后运行：
-
-```bat
-python man_to_pdf.py
-```
-
-Erwartete Ausgabedatei:  
-预期生成文件：
-
-```text
-man_Bestellunterlagen.xlsx
-```
-
-### Schritt 2: Darius-Prüf-PDF auslesen / 第二步：读取 Darius 检查 PDF
-
-Stellen Sie sicher, dass `FG Prüfung.pdf` im selben Ordner liegt. Führen Sie aus:  
-确认 `FG Prüfung.pdf` 在同一文件夹中，然后运行：
-
-```bat
-python man_darius.py
-```
-
-Erwartete Ausgabedatei:  
-预期生成文件：
-
-```text
-FG Prüfung_Codes.xlsx
-```
-
-### Schritt 3: Dateien vergleichen / 第三步：比较文件
-
-Schließen Sie die erzeugten Excel-Dateien vor der Prüfung. Führen Sie danach aus:  
-检查前请关闭已生成的 Excel 文件，然后运行：
-
-```bat
-python man_check.py
-```
-
-Das Skript sucht automatisch im aktuellen Ordner nach:  
-脚本会自动在当前文件夹查找：
-
-- einer `.xlsx`-Datei mit `Codes` im Dateinamen;
-- einer `.xlsx`-Datei mit `Bestellunterlagen` im Dateinamen.
-
-Der Ergebnisname beginnt mit:  
-结果文件名以以下内容开头：
-
-```text
-man_check_output_
-```
-
-Der Prüfbericht enthält normalerweise:  
-检查报告通常包含：
-
-- `Summary`: Zusammenfassung / 汇总
-- `Details`: alle Prüfergebnisse / 全部检查结果
-- `FAIL_only`: nur fehlerhafte Einträge / 仅错误项目
-
----
-
-## 5. Empfohlener Komplettablauf / 推荐的一次性完整操作
-
-Führen Sie die folgenden Befehle nacheinander aus:  
-依次运行以下命令：
-
-```bat
 python man_to_pdf.py
 python man_darius.py
 python man_check.py
 ```
 
-Wenn Ihr System `py` verwendet:  
-如果系统使用 `py`：
+If `python` is not on `PATH`, use `py` instead. Read `Summary`, then `FAIL_only`. Do not run `clear_files.py` unless you intend to delete every PDF and Excel file in that folder.
 
-```bat
-py man_to_pdf.py
-py man_darius.py
-py man_check.py
-```
+### Notes
 
-Prüfen Sie anschließend zuerst das Blatt `Summary` und danach das Blatt `FAIL_only`.  
-完成后先查看 `Summary` 工作表，再查看 `FAIL_only` 工作表。
+- This is an internal aid. `PASS` only means the coded rule matched the extracted cells. It is not a release of the vehicle order.
+- `man_check.py` uses the alphabetically first matching workbook when several names contain `Codes` or `Bestellunterlagen`. Move older workbooks out of the folder first.
+- `NatZu` is stored by `man_darius.py` but is not an `OK` / `Entfall` rule in `man_check.py`; those rows are `SKIP`.
+- Recognition depends on pdfplumber text positions. Scanned pages without a text layer will not populate codes.
+- `clear_files.py` is destructive and immediate.
+- Do not commit PDFs, workbooks, or console output that contains order, price, or customer data.
+- This repository has no `LICENSE` file.
 
----
+## Deutsch
 
-## 6. Häufige Fehler / 常见问题
+### Überblick
 
-### `python` wurde nicht gefunden / 找不到 `python`
+Diese Skripte unterstützen eine interne Prüfung von MAN-Fahrgestellcodes. Sie lesen feste Dateinamen im aktuellen Verzeichnis, schreiben Excel-Dateien neben die Skripte und verbinden sich nicht mit SAP. Keines akzeptiert Kommandozeilenargumente. Eine `requirements.txt` und eine `LICENSE`-Datei fehlen. `Bestellunterlagen_专业核查提示词_含代码.txt` ist eine Prompt-Notiz mit eingebettetem Quelltext, kein Startpunkt.
 
-- Versuchen Sie `py` statt `python`.  
-  尝试使用 `py` 代替 `python`。
-- Starten Sie die Eingabeaufforderung nach der Python-Installation neu.  
-  安装 Python 后重新打开命令提示符。
-- Lassen Sie die PATH-Einstellung von der IT prüfen.  
-  请 IT 检查 PATH 设置。
+### Funktionsumfang
 
-### `No module named ...` / 显示缺少模块
+Empfohlene Reihenfolge für eine FG-Prüfung:
 
-Installieren Sie die Pakete erneut:  
-重新安装所需组件：
+1. `man_to_pdf.py` öffnet `man.pdf` und schreibt `man_Bestellunterlagen.xlsx`. Das Codemuster ist `0P…`, `DE…`, `TD` plus Ziffern, `ZS…`, `ZLS` plus Ziffern, `ZW` plus Ziffern oder `ZLA` plus Ziffern. Ein Kommentar nennt Seite 6, die Schleife ist aber `pdf.pages[0:]` und liest jede Seite. Die Extraktion endet bei `Technische Daten` und `Preiszusammenstellung`.
+2. `man_darius.py` öffnet `FG Prüfung.pdf` und schreibt `FG Prüfung_Codes.xlsx`. Es behält fünfstellige Codes und `-` und erkennt die Bemerkungen `OK`, `Entfall`, `NatZu` und `hinzufügen`.
+3. `man_check.py` nimmt die erste `.xlsx`, deren Name `Codes` enthält, und die erste mit `Bestellunterlagen` (nach Name sortiert, `~$` übersprungen). Gelesen wird nach Spaltenposition, nicht nach Überschrift: Spalte A ist die Bemerkung, Spalte B der Code. Regeln: `OK` oder `hinzufügen` verlangt den fünfstelligen Code in Spalte A der Bestellunterlagen; `Entfall` verlangt, dass er dort fehlt. Andere Bemerkungen, leere Zeilen und Codes, die nicht fünf Buchstaben oder Ziffern sind, werden `SKIP` oder `WARNUNG`. Ergebnisse sind `PASS` oder `FAIL`. Ausgabe: `man_check_output_<Codes-Stamm>_vs_<Bestell-Stamm>.xlsx` mit den Blättern `Summary`, `Details` und `FAIL_only`.
+
+Weitere Skripte, ebenfalls mit festen Namen:
+
+- `man_check_v2.py` sucht eine `.xlsx` mit `Codes` im Namen sowie eine `.xlsx` und eine `.pdf` mit `man` im Namen (nicht `Bestellunterlagen`). Fehlt der Code in der Arbeitsmappe, kann ein Texttreffer in dieser PDF noch bestehen. Ausgabe: `man_check_output_<Codes-Stamm>.xlsx` mit `Summary`, `Details` und `FAIL_only`. Die Zusammenfassung zählt `PASS_CODE` und `PASS_TEXT`. Der Vergleich ist eine Teilzeichenfolge; ein Name wie `man_check_output_…` enthält ebenfalls `man`.
+- `man_2_angebot_vergleich.py` vergleicht `man old.pdf` und `man.pdf`. Ausgabe: `MAN_PDF_Bestellunterlagen_Vergleich_<alt>_vs_<neu>.xlsx` mit `Summary`, `Only_in_OLD`, `Only_in_NEW`, `Matched`, `Changed_Description`, `Details`, `Extracted_OLD`, `Extracted_NEW`.
+- `compare_three_man_fg.py` liest `man old.pdf`, `man.pdf` und `FG Prüfung Goch.pdf`. Ausgabe: `Vergleich_MAN_old_MAN_new_FG_Pruefung.xlsx` mit Anwesenheitsblättern (`Only_in_MAN_OLD`, `Only_in_MAN_NEW`, `Only_in_FG`, `In_All_Three` und die paarweisen Blätter) sowie `Summary`, `Unique_Codes`, `Details` und drei `Extracted_*`-Blättern.
+- `clear_files.py` löscht jede `.xlsx` und `.pdf` im aktuellen Verzeichnis. Ohne Rückfrage und ohne Ausnahmeliste.
+
+### Verzeichnisstruktur
+
+- `man_to_pdf.py`, `man_darius.py`, `man_check.py` — auslesen, dann vergleichen.
+- `man_check_v2.py` — Mappenprüfung mit PDF-Text als Ausweichweg; Schlüsselwort `man`.
+- `man_2_angebot_vergleich.py` — zwei MAN-PDFs.
+- `compare_three_man_fg.py` — zwei MAN-PDFs plus eine FG-PDF.
+- `clear_files.py` — löscht lokale PDF- und Excel-Dateien.
+- `Bestellunterlagen_专业核查提示词_含代码.txt` — Prompt-Notiz, wird nicht ausgeführt.
+
+### Voraussetzungen
+
+- Python 3 mit `pdfplumber`, `pandas` und `openpyxl`.
+- Die Eingabe-PDFs müssen exakt die genannten Namen haben und im Arbeitsverzeichnis liegen. Excel-Dateien vor dem Schreiben schließen.
+- Installation aus freigegebener Quelle: `python -m pip install pdfplumber pandas openpyxl`.
+
+### Schnellstart
 
 ```bat
 python -m pip install pdfplumber pandas openpyxl
+python man_to_pdf.py
+python man_darius.py
+python man_check.py
 ```
 
-### `FileNotFoundError` / 找不到文件
+Wenn `python` nicht im `PATH` liegt, `py` verwenden. Zuerst `Summary`, dann `FAIL_only` lesen. `clear_files.py` nur starten, wenn jede PDF- und Excel-Datei in diesem Ordner gelöscht werden soll.
 
-Prüfen Sie:  
-请检查：
+### Hinweise
 
-- Liegen Skript und PDF im selben Ordner? / 脚本和 PDF 是否在同一文件夹？
-- Heißen die PDFs genau `man.pdf` und `FG Prüfung.pdf`? / PDF 是否准确命名？
-- Ist die Dateiendung wirklich `.pdf`? / 文件扩展名是否确实为 `.pdf`？
+- Internes Hilfsmittel. `PASS` bedeutet nur, dass die programmierte Regel zu den extrahierten Zellen passt. Das ist keine Freigabe der Fahrzeugbestellung.
+- `man_check.py` nimmt bei mehreren Treffern die alphabetisch erste Mappe mit `Codes` oder `Bestellunterlagen`. Ältere Mappen vorher aus dem Ordner nehmen.
+- `NatZu` wird von `man_darius.py` übernommen, ist in `man_check.py` aber keine `OK`-/`Entfall`-Regel; diese Zeilen werden `SKIP`.
+- Die Erkennung hängt von den Textpositionen in pdfplumber ab. Gescannte Seiten ohne Textebene liefern keine Codes.
+- `clear_files.py` löscht sofort und ohne Rückfrage.
+- PDFs, Arbeitsmappen oder Konsolenausgaben mit Bestell-, Preis- oder Kundendaten nicht committen.
+- Eine `LICENSE`-Datei ist nicht vorhanden.
 
-### Falsche Excel-Datei wird geprüft / 检查了错误的 Excel 文件
+## 中文
 
-`man_check.py` verwendet bei mehreren Treffern die alphabetisch zuerst gefundene passende Datei. Verschieben Sie alte oder nicht benötigte `Codes`- und `Bestellunterlagen`-Dateien vor dem Start in einen anderen Ordner.  
-如果有多个匹配文件，`man_check.py` 会使用按名称排序后的第一个文件。运行前请把旧的或不需要的 `Codes`、`Bestellunterlagen` 文件移到其他文件夹。
+### 概述
 
-### Excel-Ausgabedatei kann nicht geschrieben werden / 无法写入 Excel
+这些脚本用于内部核对 MAN 底盘配置码。它们读取当前目录中的固定文件名，在脚本旁写出 Excel，不连接 SAP。没有任何命令行参数。没有 `requirements.txt`，也没有 `LICENSE` 文件。`Bestellunterlagen_专业核查提示词_含代码.txt` 是内嵌源码的提示词笔记，不是入口。
 
-Schließen Sie die betreffende Excel-Datei und starten Sie das Skript erneut.  
-关闭相关 Excel 文件，然后重新运行脚本。
+### 功能
 
----
+一次 FG 检查的建议顺序：
 
-## 7. Datenschutz-Check vor und nach der Nutzung / 使用前后的隐私检查
+1. `man_to_pdf.py` 打开 `man.pdf`，写出 `man_Bestellunterlagen.xlsx`。码格式为 `0P…`、`DE…`、`TD` 加数字、`ZS…`、`ZLS` 加数字、`ZW` 加数字或 `ZLA` 加数字。注释提到从第 6 页开始，但循环是 `pdf.pages[0:]`，因此读取全部页面。遇到 `Technische Daten` 与 `Preiszusammenstellung` 后停止提取。
+2. `man_darius.py` 打开 `FG Prüfung.pdf`，写出 `FG Prüfung_Codes.xlsx`。保留五位码和 `-`，识别备注词 `OK`、`Entfall`、`NatZu`、`hinzufügen`。
+3. `man_check.py` 按文件名排序，取第一个名称含 `Codes` 的 `.xlsx` 和第一个名称含 `Bestellunterlagen` 的 `.xlsx`（跳过 `~$`）。按列位置而不是表头读取：A 列为备注，B 列为码。规则：`OK` 或 `hinzufügen` 要求该五位码出现在订购资料 A 列；`Entfall` 要求不出现。其他备注、空行以及不是五位字母或数字的码记为 `SKIP` 或 `WARNUNG`。检查结果为 `PASS` 或 `FAIL`。输出：`man_check_output_<Codes 主名>_vs_<订购资料主名>.xlsx`，工作表 `Summary`、`Details`、`FAIL_only`。
 
-Vor dem Start und vor jeder Weitergabe:  
-运行前以及发送文件前，请检查：
+其他脚本同样使用写死的文件名：
 
-- Nur genehmigte lokale oder interne Unternehmensspeicher verwenden.  
-  仅使用公司批准的本地或内部存储位置。
-- Keine Original-PDFs oder Ergebnisdateien in das Git-Repository committen.  
-  不要把原始 PDF 或结果文件提交到 Git 仓库。
-- Keine Dateien per privater E-Mail, privatem Cloud-Speicher oder Messenger versenden.  
-  不要通过私人邮箱、个人网盘或聊天软件发送文件。
-- Keine Screenshots mit Bestellnummern, Namen, Preisen oder Codes öffentlich teilen.  
-  不要公开分享包含订单号、姓名、价格或 Code 的截图。
-- Ergebnisdateien nur an berechtigte Personen weitergeben.  
-  结果文件只发送给有权限的人员。
-- Nicht mehr benötigte Arbeitskopien gemäß interner Löschrichtlinie entfernen.  
-  按公司内部删除规定清理不再需要的工作副本。
+- `man_check_v2.py` 查找名称含 `Codes` 的 `.xlsx`，以及名称含 `man`（不是 `Bestellunterlagen`）的 `.xlsx` 和 `.pdf`。码若不在工作簿中，仍可能因 PDF 文本命中而通过。输出：`man_check_output_<Codes 主名>.xlsx`，含 `Summary`、`Details`、`FAIL_only`。汇总含 `PASS_CODE` 与 `PASS_TEXT`。匹配是子串；`man_check_output_…` 这类文件名也含有 `man`。
+- `man_2_angebot_vergleich.py` 比较 `man old.pdf` 与 `man.pdf`。输出：`MAN_PDF_Bestellunterlagen_Vergleich_<旧主名>_vs_<新主名>.xlsx`，工作表 `Summary`、`Only_in_OLD`、`Only_in_NEW`、`Matched`、`Changed_Description`、`Details`、`Extracted_OLD`、`Extracted_NEW`。
+- `compare_three_man_fg.py` 读取 `man old.pdf`、`man.pdf` 和 `FG Prüfung Goch.pdf`。输出：`Vergleich_MAN_old_MAN_new_FG_Pruefung.xlsx`，含出现情况表（`Only_in_MAN_OLD`、`Only_in_MAN_NEW`、`Only_in_FG`、`In_All_Three` 及两两交集表）以及 `Summary`、`Unique_Codes`、`Details` 和三张 `Extracted_*` 表。
+- `clear_files.py` 删除当前目录中全部 `.xlsx` 和 `.pdf`。没有确认，也没有排除列表。
 
-### Empfohlene `.gitignore`-Einträge / 推荐的 `.gitignore` 设置
+### 目录结构
 
-```gitignore
-# Vertrauliche Eingabe- und Ergebnisdateien
-*.pdf
-*.xlsx
-*.xls
-*.csv
-*.msg
-*.eml
+- `man_to_pdf.py`、`man_darius.py`、`man_check.py` — 先提取，再比较。
+- `man_check_v2.py` — 工作簿检查，并以 PDF 文本作后备；关键字为 `man`。
+- `man_2_angebot_vergleich.py` — 两份 MAN PDF。
+- `compare_three_man_fg.py` — 两份 MAN PDF 加一份 FG PDF。
+- `clear_files.py` — 删除本地 PDF 与 Excel。
+- `Bestellunterlagen_专业核查提示词_含代码.txt` — 提示词笔记，不会被执行。
 
-# Zugangsdaten und lokale Einstellungen
-.env
-.env.*
-*.key
-*.pem
-credentials.*
-secrets.*
-token.*
+### 运行环境
 
-# Temporäre Dateien
-~$*
-*.tmp
-*.log
-__pycache__/
+- Python 3，以及 `pdfplumber`、`pandas`、`openpyxl`。
+- 输入 PDF 必须使用上述准确文件名，并放在工作目录。写出 Excel 前请关闭这些文件。
+- 从批准的来源安装：`python -m pip install pdfplumber pandas openpyxl`。
+
+### 快速开始
+
+```bat
+python -m pip install pdfplumber pandas openpyxl
+python man_to_pdf.py
+python man_darius.py
+python man_check.py
 ```
 
-> [!WARNING]
-> Eine Datei bleibt möglicherweise in der Git-Historie enthalten, auch wenn sie später normal gelöscht wird. Wenn vertrauliche Daten versehentlich committed oder hochgeladen wurden, informieren Sie sofort die zuständige IT- oder Informationssicherheitsstelle.  
-> 即使之后普通删除文件，该文件仍可能保留在 Git 历史中。如果误提交或上传了机密数据，请立即联系公司 IT 或信息安全部门。
+若 `python` 不在 `PATH` 中，改用 `py`。先看 `Summary`，再看 `FAIL_only`。除非打算删除该文件夹中的全部 PDF 和 Excel，否则不要运行 `clear_files.py`。
 
----
+### 说明
 
-## 8. Technischer Hinweis / 技术说明
-
-Die drei Skripte wurden syntaktisch geprüft. Die tatsächliche Erkennungsqualität hängt jedoch vom Aufbau und von der Textqualität der jeweiligen PDF-Dateien ab. Prüfen Sie das erzeugte Excel-Ergebnis daher immer fachlich.  
-三个脚本已通过 Python 语法检查，但实际识别质量仍取决于 PDF 的格式与文本质量。因此必须人工审核生成的 Excel 结果。
-
-Dieses Werkzeug unterstützt die Prüfung, ersetzt aber keine fachliche Freigabe.  
-本工具用于辅助检查，不能替代专业人员的最终审核与批准。
+- 这是内部辅助。`PASS` 只表示编码规则与提取到的单元格一致，不是车辆订单的放行。
+- 多个文件名含 `Codes` 或 `Bestellunterlagen` 时，`man_check.py` 使用按名称排序后的第一个。运行前请把旧工作簿移出目录。
+- `man_darius.py` 会保存 `NatZu`，但 `man_check.py` 不把它当作 `OK` / `Entfall` 规则，这些行是 `SKIP`。
+- 识别依赖 pdfplumber 的文字位置。没有文本层的扫描页不会抽出配置码。
+- `clear_files.py` 会立即删除，没有确认。
+- 不要提交含订单、价格或客户数据的 PDF、工作簿或控制台输出。
+- 本仓库没有 `LICENSE` 文件。
